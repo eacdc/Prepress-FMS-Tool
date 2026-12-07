@@ -70,6 +70,7 @@
     'Kaushik Bargi',
     'Krishna Singh',
     'Lohit Mahato',
+    'Mamata Chowdhury',
     'Manu Choudhary',
     'Niladri Mondal',
     'Partha Moulik',
@@ -83,6 +84,7 @@
     'Shib Shankar Sarkar',
     'Shyam Jaiswara',
     'Tanmoy Basu',
+    'Udita Roychowdhury',
   ];
 
   // Plate Output closed states (case-insensitive). Pending is open; Done / Not Required are closed.
