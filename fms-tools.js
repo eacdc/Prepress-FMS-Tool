@@ -22,6 +22,15 @@
   const PORTAL = local ? 'http://localhost:5179' : 'https://cdc-die-block-portal.onrender.com';
   const DIE_TOOLS = new Set(['die', 'com_die']);
   const STATUS_TEXT = { na: 'NA', old: 'Old', required: 'Required', ordered: 'Ordered', received: 'Received' };
+  // the table cells are narrow: short names, full ones on hover
+  const SHORT_NAME = {
+    die: 'Die', com_die: 'Die', emboss_block: 'Emboss', com_emboss: 'Emboss', foil_block: 'Foil block', com_foil: 'Foil block',
+    film: '+ve film', neg_film: '-ve film', foil_work: 'Foil work',
+  };
+  const SHORT_STATUS = { na: 'NA', old: 'Old', required: 'Req.', ordered: 'Ordered', received: 'Recd.' };
+  // a cell lists its tools in this order, not the order they were picked
+  const ORDER = ['die', 'com_die', 'emboss_block', 'com_emboss', 'foil_block', 'com_foil', 'film', 'neg_film', 'foil_work'];
+  const byOrder = (a, b) => ORDER.indexOf(a.tool_type) - ORDER.indexOf(b.tool_type);
   const cache = new Map(); // '<source>:<fms_id>' -> { offer, tools }
 
   const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -104,13 +113,27 @@
     return html;
   }
 
+  /** One tool in a narrow table cell: name and status, then its PO numbers or Create PO. */
+  function compactToolHtml(t, showPo) {
+    const live = t.orders.filter((x) => x.status !== 'cancelled');
+    let html = `<div class="fms-tool" title="${esc(t.label)}: ${STATUS_TEXT[t.status] || esc(t.status)}">`
+      + `<span class="fms-tool-name">${esc(SHORT_NAME[t.tool_type] || t.label)}</span>`
+      + `<span class="fms-tool-chip fms-chip-${esc(t.status)}">${SHORT_STATUS[t.status] || esc(t.status)}</span>`;
+    const links = live.map((o) => `<a class="fms-tool-po" href="${PORTAL}/orders/${encodeURIComponent(o.id)}" target="_blank" rel="noopener" title="Open the PO in the Die Block portal">${esc(o.order_code)}</a>`);
+    if (t.status === 'required' && showPo) {
+      links.push(`<a class="fms-tool-create" href="${PORTAL}/orders/new?fms=${encodeURIComponent(t.id)}" target="_blank" rel="noopener" title="Create the PO in the Die Block portal">Create PO</a>`);
+    }
+    if (links.length) html += `<span class="fms-tool-links">${links.join(' ')}</span>`;
+    return html + '</div>';
+  }
+
   function renderCell(td) {
     const info = cellInfo(td);
     const data = info && cache.get(keyOf(info));
     if (!data) return;
-    const tools = data.tools.filter((t) => colOf(t.tool_type) === td.dataset.col && t.set !== 'na');
+    const tools = data.tools.filter((t) => colOf(t.tool_type) === td.dataset.col && t.set !== 'na').sort(byOrder);
     let html = tools.length
-      ? tools.map((t) => `<div class="fms-tool">${toolHtml(t, td.dataset.po === '1', true)}</div>`).join('')
+      ? tools.map((t) => compactToolHtml(t, td.dataset.po === '1')).join('')
       : `<span class="fms-tools-muted">${esc(td.dataset.fallback || 'NA')}</span>`;
     if (td.dataset.edit === '1') html += ` <button type="button" class="fms-tools-edit" title="Pick the tools this job needs">Tools…</button>`;
     td.innerHTML = html;
