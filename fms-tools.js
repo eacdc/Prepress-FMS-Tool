@@ -1,0 +1,240 @@
+/**
+ * Tooling tools for the Prepress FMS, kept in the Die Block portal.
+ *
+ * Each job picks the tools it needs for its segment (packaging: cutting die,
+ * emboss block, foil block, positive and negative film, foil job work;
+ * commercial and books: the commercial dies and blocks, films and foil job
+ * work) and sets each to NA, Old or Required. A Required tool shows a
+ * "Create PO" link that opens the Die Block portal's order form filled in from
+ * the job. Ordered and Received are never set here: they follow the tool's POs
+ * in the portal, and the portal writes the job's Tooling Die / Tooling Block
+ * columns from them (dies in the Die column, every other tool in Block).
+ *
+ * script.js puts cells made by FmsTools.cellHtml() in its tables and calls
+ * FmsTools.fill() after drawing them.
+ */
+(function () {
+  'use strict';
+
+  const host = String(window.location.hostname || '').toLowerCase();
+  const local = window.location.protocol === 'file:' || !host || host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const API = local ? 'http://localhost:3001/api/die-block' : 'https://cdcapi.onrender.com/api/die-block';
+  const PORTAL = local ? 'http://localhost:5179' : 'https://cdc-die-block-portal.onrender.com';
+  const DIE_TOOLS = new Set(['die', 'com_die']);
+  const STATUS_TEXT = { na: 'NA', old: 'Old', required: 'Required', ordered: 'Ordered', received: 'Received' };
+  const cache = new Map(); // '<source>:<fms_id>' -> { offer, tools }
+
+  const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const colOf = (toolType) => (DIE_TOOLS.has(toolType) ? 'die' : 'block');
+  const keyOf = (info) => `${info.source}:${info.fms_id}`;
+  const dateOnly = (v) => {
+    if (!v) return null;
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  };
+
+  function session() {
+    try {
+      return JSON.parse(localStorage.getItem('prepressFmsAuth') || 'null') || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** A row of the user-wise pending list. */
+  function infoFromWorklist(item, segment) {
+    const mongo = item.__SourceDB === 'MONGO_UNORDERED';
+    return {
+      source: item.__SourceDB, fms_id: mongo ? item.__MongoId : item.ID, segment: segment || '', site: item.__Site || '',
+      job_no: item.Jobcardnumber || null, client: item.ClientName || null, mis: item.RefMISCode || null, job_name: item.JobName || null,
+      executive: item.Executive || null, plan_date: dateOnly(item.ToolingPlanDate), remarks: item.ToolingRemarkText || null,
+      ledgerid: item.ledgerid || null,
+    };
+  }
+
+  /** A row of the main pending grid. */
+  function infoFromEntry(entry, segment) {
+    const raw = entry.__raw || {};
+    const source = entry.__SourceDB || raw.__SourceDB;
+    const mongo = source === 'MONGO_UNORDERED';
+    return {
+      source, fms_id: mongo ? (raw.__MongoId || entry.__MongoId || raw._id) : (raw.ArtworkProcessApprovalID || raw.ID), segment: segment || '',
+      site: entry.__Site || raw.__Site || '', job_no: entry.pwoNo || entry.soNo || null,
+      client: entry.clientName || null, mis: entry.refPCC || null, job_name: entry.jobName || null, executive: entry.executive || null,
+      plan_date: dateOnly(entry.toolingBlanketPlan), remarks: entry.toolingRemark || null, ledgerid: raw.EmployeeID || null,
+    };
+  }
+
+  /**
+   * A table cell for one worklist column ('die' or 'block'). fallback: the
+   * column's value from the worklist, shown until the tools are loaded and for
+   * jobs with no tool picked in that column.
+   */
+  function cellHtml(info, column, { fallback = '', canEdit = false, showPo = true, attrs = '' } = {}) {
+    if (!info || !info.source || !info.fms_id) return `<td ${attrs}>${esc(fallback)}</td>`;
+    return `<td ${attrs} class="fms-tools-cell" data-fms="${esc(JSON.stringify(info))}" data-col="${column}" data-edit="${canEdit ? 1 : 0}" data-po="${showPo ? 1 : 0}" data-fallback="${esc(fallback)}">`
+      + `<span class="fms-tools-muted">${esc(fallback)}</span></td>`;
+  }
+
+  async function send(method, path, body) {
+    const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function cellInfo(td) {
+    try {
+      return JSON.parse(td.dataset.fms);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** The status of one tool, its POs, and Create PO while it has none. */
+  function toolHtml(t, showPo, withName) {
+    let html = withName ? `<span class="fms-tool-name">${esc(t.label)}</span> ` : '';
+    html += `<span class="fms-tool-chip fms-chip-${esc(t.status)}">${STATUS_TEXT[t.status] || esc(t.status)}</span>`;
+    for (const o of t.orders.filter((x) => x.status !== 'cancelled')) {
+      html += ` <a class="fms-tool-po" href="${PORTAL}/orders/${encodeURIComponent(o.id)}" target="_blank" rel="noopener" title="Open the PO in the Die Block portal">${esc(o.order_code)}</a>`;
+    }
+    if (t.status === 'required' && showPo) {
+      html += ` <a class="fms-tool-create" href="${PORTAL}/orders/new?fms=${encodeURIComponent(t.id)}" target="_blank" rel="noopener">Create PO</a>`;
+    }
+    return html;
+  }
+
+  function renderCell(td) {
+    const info = cellInfo(td);
+    const data = info && cache.get(keyOf(info));
+    if (!data) return;
+    const tools = data.tools.filter((t) => colOf(t.tool_type) === td.dataset.col && t.set !== 'na');
+    let html = tools.length
+      ? tools.map((t) => `<div class="fms-tool">${toolHtml(t, td.dataset.po === '1', true)}</div>`).join('')
+      : `<span class="fms-tools-muted">${esc(td.dataset.fallback || 'NA')}</span>`;
+    if (td.dataset.edit === '1') html += ` <button type="button" class="fms-tools-edit" title="Pick the tools this job needs">Tools…</button>`;
+    td.innerHTML = html;
+  }
+
+  function renderKey(key) {
+    document.querySelectorAll('td.fms-tools-cell').forEach((td) => {
+      const info = cellInfo(td);
+      if (info && keyOf(info) === key) renderCell(td);
+    });
+  }
+
+  /** Load the tool lists of every tools cell under root and draw them. */
+  async function fill(root = document, { refresh = false } = {}) {
+    const cells = Array.from(root.querySelectorAll('td.fms-tools-cell'));
+    const want = new Map();
+    for (const td of cells) {
+      const info = cellInfo(td);
+      if (!info) continue;
+      const k = keyOf(info);
+      if (refresh || !cache.has(k)) want.set(k, { source: info.source, fms_id: String(info.fms_id), segment: info.segment || '' });
+    }
+    const rows = Array.from(want.values());
+    for (let i = 0; i < rows.length; i += 500) {
+      try {
+        const res = await send('POST', '/fms-tools/lookup', { rows: rows.slice(i, i + 500) });
+        for (const [k, v] of Object.entries(res)) cache.set(k, v);
+      } catch (e) {
+        console.warn('[FMS tools] could not load the tool lists:', e.message);
+      }
+    }
+    cells.forEach(renderCell);
+  }
+
+  // ------------------------------------------------------------ the Tools popup
+
+  let modal = null;
+  function closeModal() {
+    if (modal) modal.remove();
+    modal = null;
+  }
+
+  function openModal(td) {
+    const info = td && cellInfo(td);
+    if (!info) return;
+    const key = keyOf(info);
+    if (!cache.get(key)) return;
+    closeModal();
+    modal = document.createElement('div');
+    modal.className = 'fms-tools-modal';
+    let message = '';
+    const draw = () => {
+      const d = cache.get(key);
+      const rows = d.offer.map((o) => {
+        const t = d.tools.find((x) => x.tool_type === o.tool_type);
+        const set = t ? t.set : 'na';
+        const locked = !!t && t.orders.some((x) => x.status !== 'cancelled');
+        const options = ['na', 'old', 'required'].map((v) => `<option value="${v}" ${set === v ? 'selected' : ''}>${STATUS_TEXT[v]}</option>`).join('');
+        return `<tr>
+          <td>${esc(o.label)}</td>
+          <td><select data-tool="${esc(o.tool_type)}" ${locked ? 'disabled title="A PO is made: cancel it in the Die Block portal to change this"' : ''}>${options}</select></td>
+          <td>${t && t.set !== 'na' ? toolHtml(t, true, false) : ''}</td>
+        </tr>`;
+      }).join('');
+      modal.innerHTML = `<div class="fms-tools-box" role="dialog" aria-label="Tools for this job">
+        <div class="fms-tools-head"><div><b>Tools for ${esc(info.job_no || 'this job')}</b>${info.client ? ` · ${esc(info.client)}` : ''}${info.job_name ? ` · ${esc(info.job_name)}` : ''}</div>
+          <button type="button" class="fms-tools-close" aria-label="Close">×</button></div>
+        <table class="fms-tools-table"><thead><tr><th>Tool</th><th>Needed</th><th>Status / PO</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="fms-tools-note">Old: the existing tool is used, no PO. Required: a PO is to be made (Create PO opens the Die Block portal).
+          Ordered and Received follow the PO in the Die Block portal.</p>
+        <p class="fms-tools-error">${esc(message)}</p>
+      </div>`;
+    };
+    draw();
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal || ev.target.closest('.fms-tools-close')) closeModal();
+    });
+    modal.addEventListener('change', async (ev) => {
+      const sel = ev.target.closest('select[data-tool]');
+      if (!sel) return;
+      modal.querySelector('.fms-tools-error').textContent = 'Saving…';
+      sel.disabled = true;
+      try {
+        const s = session();
+        const res = await send('PUT', '/fms-tools', {
+          source: info.source, fms_id: String(info.fms_id), tool_type: sel.dataset.tool, status: sel.value,
+          ledgerid: info.ledgerid || null, username: (s && s.displayName) || null,
+          job: {
+            site: info.site, job_no: info.job_no, client: info.client, mis: info.mis, job_name: info.job_name, segment: info.segment,
+            executive: info.executive, plan_date: info.plan_date, remarks: info.remarks,
+          },
+        });
+        const d = cache.get(key);
+        d.tools = d.tools.filter((x) => x.tool_type !== res.tool.tool_type).concat([res.tool]);
+        message = res.sync && res.sync.error
+          ? `Saved. The worklist's Die/Block column could not be updated yet (${res.sync.error}); it is tried again on the next change.`
+          : 'Saved.';
+        renderKey(key);
+      } catch (e) {
+        message = e.message;
+      }
+      draw();
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest && ev.target.closest('.fms-tools-edit');
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openModal(btn.closest('td.fms-tools-cell'));
+  }, true);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') closeModal();
+  });
+  // back from the portal's order form in another tab: show the new PO
+  let focusTimer = null;
+  window.addEventListener('focus', () => {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
+      if (document.querySelector('td.fms-tools-cell')) fill(document, { refresh: true });
+    }, 300);
+  });
+
+  window.FmsTools = { cellHtml, fill, infoFromWorklist, infoFromEntry, colOf };
+})();
