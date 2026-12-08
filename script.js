@@ -2486,32 +2486,8 @@
             </option>
           </select>
         </td>
-        <td>
-          <select
-            class="cell-select editable"
-            data-field="toolingDie"
-            data-col-index="31"
-            data-initial-value="${(entry.toolingDie || '').replace(/"/g, '&quot;')}"
-            data-division="${(entry.division || '').replace(/"/g, '&quot;')}"
-          >
-            <option value="${(entry.toolingDie || '').replace(/"/g, '&quot;')}">
-              ${getDropdownDisplayText('toolingDie', entry) || 'Click to select'}
-            </option>
-          </select>
-        </td>
-        <td>
-          <select
-            class="cell-select editable"
-            data-field="toolingBlock"
-            data-col-index="32"
-            data-initial-value="${(entry.toolingBlock || '').replace(/"/g, '&quot;')}"
-            data-division="${(entry.division || '').replace(/"/g, '&quot;')}"
-          >
-            <option value="${(entry.toolingBlock || '').replace(/"/g, '&quot;')}">
-              ${getDropdownDisplayText('toolingBlock', entry) || 'Click to select'}
-            </option>
-          </select>
-        </td>
+        ${toolsCell(entry, 'die', entry.toolingDie)}
+        ${toolsCell(entry, 'block', entry.toolingBlock)}
         <td>
           ${
             canEditToolingRemarkField()
@@ -2589,8 +2565,21 @@
     }).join('');
 
     elements.tableBody.innerHTML = rowsHtml;
+    if (window.FmsTools) window.FmsTools.fill(elements.tableBody);
     updateTagBarVisibility();
     applyMainTableLayout();
+  }
+
+  /**
+   * Main grid: the Tooling Die / Tooling Block cell. The tools themselves are
+   * kept in the Die Block portal (fms-tools.js); Ordered and Received follow
+   * the tool's PO there and cannot be set here.
+   */
+  function toolsCell(entry, column, value) {
+    const fallback = normalizeToolingStatus(value);
+    if (!window.FmsTools) return `<td>${fallback}</td>`;
+    const info = window.FmsTools.infoFromEntry(entry, getArtworkKind(entry));
+    return window.FmsTools.cellHtml(info, column, { fallback, canEdit: canEditMainGridField('toolingDie'), showPo: true });
   }
 
   /** Resolve grid row to entry by tr data-id (same logic as handleCellEdit). */
@@ -4336,6 +4325,17 @@ if (!entry) {
     return safe;
   }
 
+  /**
+   * User-wise pending: the Die / Block cell lists the job's tools with Create PO
+   * for a Required tool without one, or its PO and status (from the Die Block portal).
+   */
+  function userWiseToolsCell(item, column, value, viewOnly) {
+    const fallback = normalizeToolingStatus(value);
+    if (!window.FmsTools) return `<td>${fallback}</td>`;
+    const info = window.FmsTools.infoFromWorklist(item, getArtworkKind(item));
+    return window.FmsTools.cellHtml(info, column, { fallback, canEdit: !viewOnly, showPo: !viewOnly });
+  }
+
   // Render user-wise results table
   function renderUserWiseResultsTable(data) {
     if (!elements.userWiseResultsTableBody) return;
@@ -4458,8 +4458,8 @@ if (!entry) {
         <td>${(item.Division || '').replace(/"/g, '&quot;')}</td>
         <td>${formatDateDDMMMYYYY(item.FileReceivedDate)}</td>
         <td>${(item.Operation || '').replace(/"/g, '&quot;')}</td>
-        ${toolingSelect('ToolingDie', 'Tooling - Die')}
-        ${toolingSelect('ToolingBlock', 'Tooling - Block')}
+        ${userWiseToolsCell(item, 'die', item.ToolingDie, viewOnly)}
+        ${userWiseToolsCell(item, 'block', item.ToolingBlock, viewOnly)}
         ${toolingSelect('Blanket', 'Tooling - Blanket')}
         <td class="user-wise-tooling-state">${formatToolingStateChip(item.ToolingState)}</td>
         <td class="user-wise-tooling-remark" title="${((item.ToolingRemarkText || item.ToolingRemark || '') + '').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}">${((item.ToolingRemarkText || item.ToolingRemark || '') + '').replace(/"/g, '&quot;')}</td>
@@ -4470,6 +4470,7 @@ if (!entry) {
     }).join('');
     
     elements.userWiseResultsTableBody.innerHTML = rowsHtml;
+    if (window.FmsTools) window.FmsTools.fill(elements.userWiseResultsTableBody);
     
     // Store data for later use with checkboxes and change tracking
     window.userWiseResultsData = data;

@@ -1808,3 +1808,33 @@ html[data-theme="dark"] .static-badge {
     padding: 1.5rem 1.25rem;
   }
 }
+
+/* ---------- Tooling tools from the Die Block portal (fms-tools.js) ---------- */
+td.fms-tools-cell { min-width: 9rem; font-size: 0.72rem; line-height: 1.35; }
+.fms-tools-muted { color: var(--text-muted, #888); }
+.fms-tool { white-space: nowrap; margin: 1px 0; }
+.fms-tool-name { color: var(--text-primary, inherit); }
+.fms-tool-chip { display: inline-block; padding: 0 0.35rem; border-radius: 999px; font-size: 0.66rem; font-weight: 600;
+  background: rgba(148, 163, 184, 0.2); color: var(--text-primary, inherit); }
+.fms-chip-required { background: rgba(239, 68, 68, 0.18); color: #dc2626; }
+.fms-chip-ordered { background: rgba(245, 158, 11, 0.2); color: #b45309; }
+.fms-chip-received { background: rgba(34, 197, 94, 0.2); color: #15803d; }
+.fms-tool-po { font-family: monospace; font-size: 0.68rem; }
+.fms-tool-create { display: inline-block; padding: 0 0.4rem; border-radius: 4px; background: #2563eb; color: #fff !important;
+  font-size: 0.66rem; font-weight: 600; text-decoration: none; }
+.fms-tool-create:hover { background: #1d4ed8; }
+.fms-tools-edit { margin-top: 2px; padding: 0 0.4rem; font-size: 0.66rem; border: 1px solid var(--border-color, #ccc); border-radius: 4px;
+  background: var(--bg-secondary, #f5f5f5); color: var(--text-primary, inherit); cursor: pointer; }
+.fms-tools-modal { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.55); padding: 1rem; }
+.fms-tools-box { width: min(560px, 100%); max-height: 90vh; overflow: auto; border-radius: 8px; padding: 1rem;
+  background: var(--bg-primary, #fff); color: var(--text-primary, #111); border: 1px solid var(--border-color, #ddd);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); font-size: 0.85rem; }
+.fms-tools-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 0.75rem; }
+.fms-tools-close { border: 0; background: none; font-size: 1.4rem; line-height: 1; cursor: pointer; color: inherit; }
+.fms-tools-table { width: 100%; border-collapse: collapse; }
+.fms-tools-table th, .fms-tools-table td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid var(--border-color, #eee); }
+.fms-tools-table select { padding: 0.2rem 0.3rem; border-radius: 4px; background: var(--bg-secondary, #fff); color: inherit;
+  border: 1px solid var(--border-color, #ccc); }
+.fms-tools-note { margin: 0.6rem 0 0; font-size: 0.75rem; color: var(--text-muted, #666); }
+.fms-tools-error { margin: 0.4rem 0 0; font-size: 0.78rem; color: #b45309; min-height: 1em; }
