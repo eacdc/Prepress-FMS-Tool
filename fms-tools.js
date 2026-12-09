@@ -11,7 +11,12 @@
  * columns from them (dies in the Die column, every other tool in Block).
  *
  * script.js puts cells made by FmsTools.cellHtml() in its tables and calls
- * FmsTools.fill() after drawing them.
+ * FmsTools.fill() after drawing them. Whenever the tool lists load (also when
+ * the window gets the focus back from the portal's order form) the job's Die
+ * and Block statuses worked out from its tools are sent out as the window
+ * event 'fms-tools:columns' { '<source>:<fms_id>': { die, block } } (null: no
+ * tool picked in that column), so script.js can redraw the Tooling status
+ * without reloading the list.
  */
 (function () {
   'use strict';
@@ -32,6 +37,8 @@
   const ORDER = ['die', 'com_die', 'emboss_block', 'com_emboss', 'foil_block', 'com_foil', 'film', 'neg_film', 'foil_work'];
   const byOrder = (a, b) => ORDER.indexOf(a.tool_type) - ORDER.indexOf(b.tool_type);
   const cache = new Map(); // '<source>:<fms_id>' -> { offer, tools }
+  // a column shows its least finished tool, the same rule the portal writes to the worklist with
+  const RANK = ['required', 'ordered', 'received', 'old', 'na'];
 
   const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const colOf = (toolType) => (DIE_TOOLS.has(toolType) ? 'die' : 'block');
@@ -139,6 +146,24 @@
     td.innerHTML = html;
   }
 
+  /** A job's Die or Block column from its tools; null when no tool of that column is picked. */
+  function columnStatus(tools, column) {
+    const statuses = tools.filter((t) => colOf(t.tool_type) === column).map((t) => t.status);
+    if (!statuses.length) return null;
+    return STATUS_TEXT[RANK.find((r) => statuses.includes(r)) || 'na'];
+  }
+
+  /** Tell script.js the Die / Block columns of these jobs (after the caller has drawn its rows). */
+  function announce(keys) {
+    const jobs = {};
+    for (const k of keys) {
+      const d = cache.get(k);
+      if (d) jobs[k] = { die: columnStatus(d.tools, 'die'), block: columnStatus(d.tools, 'block') };
+    }
+    if (!Object.keys(jobs).length) return;
+    setTimeout(() => window.dispatchEvent(new CustomEvent('fms-tools:columns', { detail: jobs })), 0);
+  }
+
   function renderKey(key) {
     document.querySelectorAll('td.fms-tools-cell').forEach((td) => {
       const info = cellInfo(td);
@@ -166,6 +191,7 @@
       }
     }
     cells.forEach(renderCell);
+    announce(new Set(cells.map((td) => cellInfo(td)).filter(Boolean).map(keyOf)));
   }
 
   // ------------------------------------------------------------ the Tools popup
@@ -233,6 +259,7 @@
           ? `Saved. The worklist's Die/Block column could not be updated yet (${res.sync.error}); it is tried again on the next change.`
           : 'Saved.';
         renderKey(key);
+        announce([key]);
       } catch (e) {
         message = e.message;
       }
@@ -259,5 +286,5 @@
     }, 300);
   });
 
-  window.FmsTools = { cellHtml, fill, infoFromWorklist, infoFromEntry, colOf };
+  window.FmsTools = { cellHtml, fill, infoFromWorklist, infoFromEntry, colOf, keyOf };
 })();

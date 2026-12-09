@@ -4660,6 +4660,28 @@ if (!entry) {
     updateSelectedCount();
   }
 
+  // The Die Block portal's tools of a job decide its Die and Block columns (a PO made or received
+  // there changes them). fms-tools.js sends them whenever it loads the tools, also when this tab
+  // gets the focus back from the portal, so the Tooling status shows Closed without a reload.
+  window.addEventListener('fms-tools:columns', (ev) => {
+    const jobs = (ev && ev.detail) || {};
+    const list = window.userWiseResultsData;
+    const body = elements.userWiseResultsTableBody;
+    if (!body || !Array.isArray(list) || !window.FmsTools) return;
+    body.querySelectorAll('tr[data-row-id^="user-wise-row-"]').forEach((tr) => {
+      const item = list[Number(tr.dataset.rowId.slice('user-wise-row-'.length))];
+      if (!item) return;
+      const cols = jobs[window.FmsTools.keyOf(window.FmsTools.infoFromWorklist(item))];
+      if (!cols || (!cols.die && !cols.block)) return;
+      if (cols.die) item.ToolingDie = cols.die;
+      if (cols.block) item.ToolingBlock = cols.block;
+      item.ToolingState = computeToolingState(item.ToolingDie, item.ToolingBlock, item.Blanket);
+      item.ToolingSummary = computeToolingSummary(item.ToolingDie, item.ToolingBlock, item.Blanket);
+      const stateCell = tr.querySelector('.user-wise-tooling-state');
+      if (stateCell) stateCell.innerHTML = formatToolingStateChip(item.ToolingState);
+    });
+  });
+
   function isCommercialOrBookJob(row) {
     const kind = getArtworkKind(row);
     if (kind === 'commercial' || kind === 'book') return true;
