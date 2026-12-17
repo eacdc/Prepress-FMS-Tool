@@ -237,6 +237,7 @@
     filters: {},
     currentView: 'pending', // 'pending' or 'completed'
     pendingUpdates: new Map(), // Map<rowId, { entry, modifiedFields, updates }>
+    checkedRows: new Set(), // ids of the ticked rows on the page shown (see syncCheckedRows)
     users: [], // All users from MongoDB
     usersBySite: { KOLKATA: [], AHMEDABAD: [] }, // Users grouped by site
     sourceFilters: ['KOLKATA', 'AHMEDABAD', 'UNORDERED'], // Default: show all sources
@@ -1927,16 +1928,45 @@
   }
 
   const MAIN_TABLE_ID = 'prepress-table';
-  const MAIN_TABLE_FROZEN_COUNT = 6;
-  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverrides';
+  const MAIN_TABLE_FROZEN_COUNT = 7; // the check box, then SO Date ... Job Name
+  // widths saved by column position; V2 since the check-box column was added in front
+  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverridesV2';
+  const MAIN_COL_WIDTH_KEY_V1 = 'prepressFmsMainColWidthOverrides';
+  const MAIN_CHECK_COL_WIDTH = 34;
   const MAIN_ROW_HEIGHT_KEY = 'prepressFmsMainRowHeights';
 
   function getMainTable() {
     return document.getElementById(MAIN_TABLE_ID);
   }
 
+  /** Ticked rows: only those on the page shown count; the header box follows them. */
+  function syncCheckedRows() {
+    state.checkedRows = new Set();
+    const rows = elements.tableBody ? Array.from(elements.tableBody.querySelectorAll('tr.data-row')) : [];
+    rows.forEach((tr) => {
+      const box = tr.querySelector('.row-check');
+      const on = !!(box && box.checked);
+      tr.classList.toggle('row-checked', on);
+      if (on) state.checkedRows.add(String(tr.getAttribute('data-id')));
+    });
+    const all = document.getElementById('check-all-rows');
+    if (all) {
+      all.checked = rows.length > 0 && state.checkedRows.size === rows.length;
+      all.indeterminate = state.checkedRows.size > 0 && state.checkedRows.size < rows.length;
+    }
+  }
+
   function loadMainColWidthOverrides() {
     try {
+      // widths saved before the check-box column move one place to the right
+      if (localStorage.getItem(MAIN_COL_WIDTH_KEY) === null && localStorage.getItem(MAIN_COL_WIDTH_KEY_V1) !== null) {
+        const old = JSON.parse(localStorage.getItem(MAIN_COL_WIDTH_KEY_V1) || '{}');
+        const moved = {};
+        if (old && typeof old === 'object' && !Array.isArray(old)) {
+          Object.keys(old).forEach((k) => { if (/^\d+$/.test(k)) moved[String(Number(k) + 1)] = old[k]; });
+        }
+        localStorage.setItem(MAIN_COL_WIDTH_KEY, JSON.stringify(moved));
+      }
       const raw = JSON.parse(localStorage.getItem(MAIN_COL_WIDTH_KEY) || '{}');
       if (!raw || Array.isArray(raw) || typeof raw !== 'object') return {};
       return raw;
@@ -2008,6 +2038,10 @@
     const widths = [];
 
     for (let i = 0; i < colCount; i++) {
+      if (headerCells[i].classList.contains('col-check')) {
+        widths[i] = MAIN_CHECK_COL_WIDTH;
+        continue;
+      }
       const override = Number(overrides[String(i)]);
       if (override) {
         widths[i] = override;
@@ -2195,6 +2229,7 @@
 
     if (totalEntries === 0) {
       elements.tableBody.innerHTML = '';
+      syncCheckedRows();
       if (elements.emptyState) {
         elements.emptyState.classList.remove('hidden');
       }
@@ -2266,7 +2301,9 @@
       const platePersonDisabledAttr = plateNotRequired ? ' disabled' : '';
       const platePersonDisabledClass = plateNotRequired ? ' plate-field-disabled' : '';
       
-      return `<tr class="data-row${modifiedClass}${approvalYesPlatePendingClass}" data-id="${entryId}">
+      const isChecked = state.checkedRows.has(String(entryId));
+      return `<tr class="data-row${modifiedClass}${approvalYesPlatePendingClass}${isChecked ? ' row-checked' : ''}" data-id="${entryId}">
+        <td class="frozen-col col-check"><input type="checkbox" class="row-check"${isChecked ? ' checked' : ''} title="Tick the rows that get the same choices" /></td>
         <td class="frozen-col">${soDateFmt}</td>
         <td class="frozen-col">${poDateFmt}</td>
         <td class="frozen-col">${entry.soNo || ''}</td>
@@ -2565,6 +2602,7 @@
     }).join('');
 
     elements.tableBody.innerHTML = rowsHtml;
+    syncCheckedRows();
     if (window.FmsTools) window.FmsTools.fill(elements.tableBody);
     updateTagBarVisibility();
     applyMainTableLayout();
@@ -3185,6 +3223,18 @@
 
       // Handle both change and input events for better UX
       elements.tableBody.addEventListener('change', handleCellEdit);
+      elements.tableBody.addEventListener('change', onRowCheck);
+      elements.tableBody.addEventListener('change', copyToCheckedRows);
+      const checkAll = document.getElementById('check-all-rows');
+      if (checkAll) {
+        checkAll.addEventListener('change', () => {
+          elements.tableBody.querySelectorAll('tr.data-row').forEach((tr) => {
+            const box = tr.querySelector('.row-check');
+            if (box) box.checked = checkAll.checked;
+          });
+          syncCheckedRows();
+        });
+      }
       elements.tableBody.addEventListener('blur', handleCellEdit, true); // Use capture for inputs
       elements.tableBody.addEventListener('input', (e) => {
         if (e.target && e.target.matches && e.target.matches('input[data-field="linkUnordered"]')) {
@@ -3202,6 +3252,50 @@
     }
     if (elements.btnUntagUnordered) {
       elements.btnUntagUnordered.addEventListener('click', submitUnorderedUntags);
+    }
+
+    function onRowCheck(e) {
+      if (e.target && e.target.classList && e.target.classList.contains('row-check')) syncCheckedRows();
+    }
+
+    /**
+     * A dropdown changed in a ticked row: the same choice goes to every other
+     * ticked row on the page, each through the normal edit (same rules, yellow
+     * highlight, saved with Update Database). A row where the choice cannot be
+     * made (the field is off for that row, or the person is not in that plant's
+     * list) is left as it is.
+     */
+    let copyingToChecked = false;
+    function copyToCheckedRows(e) {
+      if (copyingToChecked) return;
+      const sel = e.target && e.target.closest ? e.target.closest('select.cell-select.editable') : null;
+      const field = sel && sel.dataset.field;
+      if (!field || !canEditMainGridField(field)) return;
+      const tr = sel.closest('tr.data-row');
+      if (!tr || !tr.querySelector('.row-check')?.checked) return;
+      const others = Array.from(elements.tableBody.querySelectorAll('tr.data-row'))
+        .filter((r) => r !== tr && r.querySelector('.row-check')?.checked);
+      if (!others.length) return;
+      const value = sel.value;
+      let skipped = 0;
+      copyingToChecked = true;
+      try {
+        others.forEach((r) => {
+          const s = r.querySelector(`select.cell-select.editable[data-field="${field}"]`);
+          if (!s || s.disabled) { skipped += 1; return; }
+          ensureDropdownOptions(s);
+          if (!Array.from(s.options).some((o) => o.value === value)) { skipped += 1; return; }
+          if (s.value === value) return;
+          s.value = value;
+          s.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      } finally {
+        copyingToChecked = false;
+      }
+      if (skipped) {
+        const label = (document.querySelectorAll('#prepress-table .table-header-row th')[sel.closest('td').cellIndex]?.textContent || field).trim();
+        alert(`${label} could not be set on ${skipped} of the ticked row(s): the field is off for that row, or the choice is not in that plant's list. Those rows were left as they were.`);
+      }
     }
 
     function handleCellEdit(e) {
@@ -3238,7 +3332,7 @@
         const tr = target.closest('tr');
         if (td && tr) {
           const cells = Array.from(tr.querySelectorAll('td'));
-          const index = cells.indexOf(td);
+          const index = cells.indexOf(td) - 1; // less the check-box column
           field = getFieldNameByIndex(index);
           // console.log('🔍 [EDIT] Field from DOM position (index:', index, '):', field);
         }
