@@ -175,6 +175,17 @@
     return parts.join(', ');
   }
 
+  /** The one Tooling column as text, for its search box and the Excel downloads: "Die: Ordered, Block: Required". */
+  function toolingColumnText(die, block) {
+    return computeToolingSummary(die, block, 'NA') || 'NA';
+  }
+
+  /** The Tooling filter of the user-wise list: die or block has this status; NA means both are NA. */
+  function matchesToolingFilter(item, status) {
+    const vals = [item.ToolingDie, item.ToolingBlock].map(normalizeToolingStatus);
+    return status === 'NA' ? vals.every((v) => v === 'NA') : vals.includes(status);
+  }
+
   function toolingStatusOptionsHtml(current) {
     const n = normalizeToolingStatus(current);
     return TOOLING_VALUES.map(
@@ -1678,23 +1689,21 @@
     24: 'mProofApprovalStatus', // MProof Approval Status
     29: 'artworkRemark',      // Artwork Remark
     30: 'toolingPerson',      // Tooling Person
-    31: 'toolingDie',         // Tooling Die
-    32: 'toolingBlock',       // Tooling Block
-    33: 'toolingRemark',     // Tooling Remark
-    34: 'blanket',            // Blanket
-    36: 'platePerson',        // Plate Person
-    37: 'plateOutput',        // Plate Output
-    40: 'plateRemark',        // Plate Remark
+    // 31: Tooling, set in its Tools popup (fms-tools.js)
+    32: 'toolingRemark',     // Tooling Remark
+    33: 'blanket',            // Blanket
+    35: 'platePerson',        // Plate Person
+    36: 'plateOutput',        // Plate Output
+    39: 'plateRemark',        // Plate Remark
   };
 
   // Get entry value by column key
   function getEntryValue(entry, columnKey) {
+    if (columnKey === 'toolingText') return toolingColumnText(entry.toolingDie, entry.toolingBlock);
     // Map filter column names to entry field names
     const fieldMap = {
       artworkRemark: 'artworkRemark',
       toolingPerson: 'toolingPerson',
-      toolingDie: 'toolingDie',
-      toolingBlock: 'toolingBlock',
       toolingRemark: 'toolingRemark',
       blanket: 'blanket',
       toolingBlanketPlan: 'toolingBlanketPlan',
@@ -1929,10 +1938,13 @@
 
   const MAIN_TABLE_ID = 'prepress-table';
   const MAIN_TABLE_FROZEN_COUNT = 7; // the check box, then SO Date ... Job Name
-  // widths saved by column position; V2 since the check-box column was added in front
-  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverridesV2';
+  // widths saved by column position; V2 since the check-box column was added in front,
+  // V3 since Tooling Die (33) and Tooling Block (34) became one Tooling column (33)
+  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverridesV3';
+  const MAIN_COL_WIDTH_KEY_V2 = 'prepressFmsMainColWidthOverridesV2';
   const MAIN_COL_WIDTH_KEY_V1 = 'prepressFmsMainColWidthOverrides';
   const MAIN_CHECK_COL_WIDTH = 34;
+  const MAIN_TOOLING_COL_MIN_WIDTH = 190; // room for a tool's name, status and PO before the tools are loaded
   const MAIN_ROW_HEIGHT_KEY = 'prepressFmsMainRowHeights';
 
   function getMainTable() {
@@ -1958,15 +1970,22 @@
 
   function loadMainColWidthOverrides() {
     try {
-      // widths saved before the check-box column move one place to the right
-      if (localStorage.getItem(MAIN_COL_WIDTH_KEY) === null && localStorage.getItem(MAIN_COL_WIDTH_KEY_V1) !== null) {
-        const old = JSON.parse(localStorage.getItem(MAIN_COL_WIDTH_KEY_V1) || '{}');
+      const moveWidths = (from, to, place) => {
+        if (localStorage.getItem(to) !== null || localStorage.getItem(from) === null) return;
+        const old = JSON.parse(localStorage.getItem(from) || '{}');
         const moved = {};
         if (old && typeof old === 'object' && !Array.isArray(old)) {
-          Object.keys(old).forEach((k) => { if (/^\d+$/.test(k)) moved[String(Number(k) + 1)] = old[k]; });
+          Object.keys(old).forEach((k) => {
+            const at = /^\d+$/.test(k) ? place(Number(k)) : null;
+            if (at !== null) moved[String(at)] = old[k];
+          });
         }
-        localStorage.setItem(MAIN_COL_WIDTH_KEY, JSON.stringify(moved));
-      }
+        localStorage.setItem(to, JSON.stringify(moved));
+      };
+      // widths saved before the check-box column move one place to the right
+      moveWidths(MAIN_COL_WIDTH_KEY_V1, MAIN_COL_WIDTH_KEY_V2, (i) => i + 1);
+      // the merged Tooling column starts with its own width; the columns after it move one place to the left
+      moveWidths(MAIN_COL_WIDTH_KEY_V2, MAIN_COL_WIDTH_KEY, (i) => (i < 33 ? i : i > 34 ? i - 1 : null));
       const raw = JSON.parse(localStorage.getItem(MAIN_COL_WIDTH_KEY) || '{}');
       if (!raw || Array.isArray(raw) || typeof raw !== 'object') return {};
       return raw;
@@ -2023,6 +2042,9 @@
       }
       return (control.value || '').trim();
     }
+    // the Tooling cell puts each tool on its own line: the longest one counts
+    const tools = Array.from(cell.querySelectorAll('.fms-tool, .fms-tools-muted'), (n) => n.textContent.trim());
+    if (tools.length) return tools.reduce((a, b) => (b.length > a.length ? b : a));
     const clone = cell.cloneNode(true);
     clone.querySelectorAll('.row-resize-handle').forEach((n) => n.remove());
     return (clone.textContent || '').replace(/\s+/g, ' ').trim();
@@ -2061,7 +2083,7 @@
 
       const filterTh = table.querySelector(`.filter-row th:nth-child(${i + 1})`);
       const dateFilter = filterTh?.querySelector('.filter-date');
-      const minW = dateFilter ? 118 : 72;
+      const minW = dateFilter ? 118 : headerCells[i].classList.contains('fms-tools-col') ? MAIN_TOOLING_COL_MIN_WIDTH : 72;
       widths[i] = Math.max(minW, Math.min(520, Math.ceil(maxW + 28)));
     }
     return widths;
@@ -2523,8 +2545,7 @@
             </option>
           </select>
         </td>
-        ${toolsCell(entry, 'die', entry.toolingDie)}
-        ${toolsCell(entry, 'block', entry.toolingBlock)}
+        ${toolsCell(entry)}
         <td>
           ${
             canEditToolingRemarkField()
@@ -2532,7 +2553,7 @@
                   type="text"
                   class="${getEditableClass('cell-input', entryId, 'toolingRemark')}"
                   data-field="toolingRemark"
-                  data-col-index="33"
+                  data-col-index="32"
                   value="${(entry.toolingRemark || '').replace(/"/g, '&quot;')}"
                   placeholder="Click to edit"
                 />`
@@ -2543,7 +2564,7 @@
           <select
             class="cell-select editable"
             data-field="blanket"
-            data-col-index="34"
+            data-col-index="33"
             data-initial-value="${(entry.blanket || '').replace(/"/g, '&quot;')}"
             data-division="${(entry.division || '').replace(/"/g, '&quot;')}"
           >
@@ -2558,7 +2579,7 @@
           <select
             class="cell-select editable${platePersonDisabledClass}"
             data-field="platePerson"
-            data-col-index="36"
+            data-col-index="35"
             data-initial-value="${(entry.platePerson || '').replace(/"/g, '&quot;')}"
             data-division="${(entry.division || '').replace(/"/g, '&quot;')}"
             ${platePersonDisabledAttr}
@@ -2573,7 +2594,7 @@
           <select
             class="cell-select editable"
             data-field="plateOutput"
-            data-col-index="37"
+            data-col-index="36"
             data-initial-value="${(normalizePlateOutput(entry.plateOutput) || entry.plateOutput || '').replace(/"/g, '&quot;')}"
             data-division="${(entry.division || '').replace(/"/g, '&quot;')}"
           >
@@ -2591,7 +2612,7 @@
                   type="text"
                   class="${getEditableClass('cell-input', entryId, 'plateRemark')}"
                   data-field="plateRemark"
-                  data-col-index="40"
+                  data-col-index="39"
                   value="${(entry.plateRemark || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"
                   placeholder="Click to edit"
                 />`
@@ -2609,15 +2630,16 @@
   }
 
   /**
-   * Main grid: the Tooling Die / Tooling Block cell. The tools themselves are
-   * kept in the Die Block portal (fms-tools.js); Ordered and Received follow
-   * the tool's PO there and cannot be set here.
+   * Main grid: the Tooling cell, with dies, blocks and every other tool. The
+   * tools themselves are kept in the Die Block portal (fms-tools.js); Ordered
+   * and Received follow the tool's PO there and cannot be set here.
    */
-  function toolsCell(entry, column, value) {
-    const fallback = normalizeToolingStatus(value);
-    if (!window.FmsTools) return `<td>${fallback}</td>`;
+  function toolsCell(entry) {
+    const die = normalizeToolingStatus(entry.toolingDie);
+    const block = normalizeToolingStatus(entry.toolingBlock);
+    if (!window.FmsTools) return `<td>${toolingColumnText(die, block)}</td>`;
     const info = window.FmsTools.infoFromEntry(entry, getArtworkKind(entry));
-    return window.FmsTools.cellHtml(info, column, { fallback, canEdit: canEditMainGridField('toolingDie'), showPo: true });
+    return window.FmsTools.cellHtml(info, { die, block, canEdit: canEditMainGridField('toolingDie'), showPo: true });
   }
 
   /** Resolve grid row to entry by tr data-id (same logic as handleCellEdit). */
@@ -3006,8 +3028,7 @@
       'Finally Approved Date',
       'Artwork Remark',
       'Tooling Person',
-      'Tooling Die',
-      'Tooling Block',
+      'Tooling',
       'Tooling Remark',
       'Blanket',
       'Tooling Blanket Plan',
@@ -3071,8 +3092,7 @@
         formatDateDDMMYYYY(entry.finallyApprovedDate) || '',
         entry.artworkRemark || '',
         entry.toolingPerson || '',
-        entry.toolingDie || '',
-        entry.toolingBlock || '',
+        toolingColumnText(entry.toolingDie, entry.toolingBlock),
         entry.toolingRemark || '',
         entry.blanket || '',
         formatDateDDMMYYYY(entry.toolingBlanketPlan) || '',
@@ -4215,6 +4235,10 @@ if (!entry) {
         
         // Apply column filters
         for (const [column, filterValue] of Object.entries(columnFilters)) {
+          if (column === 'ToolingDieOrBlock') {
+            if (!matchesToolingFilter(item, filterValue)) return false;
+            continue;
+          }
           const itemValue = (item[column] || '').toString().toLowerCase();
           const searchValue = filterValue.toLowerCase();
           if (!itemValue.includes(searchValue)) {
@@ -4420,14 +4444,15 @@ if (!entry) {
   }
 
   /**
-   * User-wise pending: the Die / Block cell lists the job's tools with Create PO
+   * User-wise pending: the Tooling cell lists the job's tools with Create PO
    * for a Required tool without one, or its PO and status (from the Die Block portal).
    */
-  function userWiseToolsCell(item, column, value, viewOnly) {
-    const fallback = normalizeToolingStatus(value);
-    if (!window.FmsTools) return `<td>${fallback}</td>`;
+  function userWiseToolsCell(item, viewOnly) {
+    const die = normalizeToolingStatus(item.ToolingDie);
+    const block = normalizeToolingStatus(item.ToolingBlock);
+    if (!window.FmsTools) return `<td>${toolingColumnText(die, block)}</td>`;
     const info = window.FmsTools.infoFromWorklist(item, getArtworkKind(item));
-    return window.FmsTools.cellHtml(info, column, { fallback, canEdit: !viewOnly, showPo: !viewOnly });
+    return window.FmsTools.cellHtml(info, { die, block, canEdit: !viewOnly, showPo: !viewOnly });
   }
 
   // Render user-wise results table
@@ -4437,7 +4462,7 @@ if (!entry) {
     const viewOnly = isUserWiseViewOnly();
     const toolingOnly = isToolingUser();
     const remarksReadOnly = viewOnly || toolingOnly;
-    const colCount = remarksReadOnly ? 18 : 19;
+    const colCount = remarksReadOnly ? 17 : 18;
     const hasLoadedData = window.userWiseAllData && window.userWiseAllData.length > 0;
     const noRows = !data || data.length === 0;
 
@@ -4552,8 +4577,7 @@ if (!entry) {
         <td>${(item.Division || '').replace(/"/g, '&quot;')}</td>
         <td>${formatDateDDMMMYYYY(item.FileReceivedDate)}</td>
         <td>${(item.Operation || '').replace(/"/g, '&quot;')}</td>
-        ${userWiseToolsCell(item, 'die', item.ToolingDie, viewOnly)}
-        ${userWiseToolsCell(item, 'block', item.ToolingBlock, viewOnly)}
+        ${userWiseToolsCell(item, viewOnly)}
         ${toolingSelect('Blanket', 'Tooling - Blanket')}
         <td class="user-wise-tooling-state">${formatToolingStateChip(item.ToolingState)}</td>
         <td class="user-wise-tooling-remark" title="${((item.ToolingRemarkText || item.ToolingRemark || '') + '').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}">${((item.ToolingRemarkText || item.ToolingRemark || '') + '').replace(/"/g, '&quot;')}</td>
@@ -4928,10 +4952,9 @@ if (!entry) {
       'Division',
       'File Received Date',
       'Operation',
-      'Die',
-      'Block',
-      'Blanket',
       'Tooling',
+      'Blanket',
+      'Tooling Status',
       'Tooling Remark',
       'Remarks',
       'Link',
@@ -4976,8 +4999,7 @@ if (!entry) {
         item.Division || '',
         formatDateDDMMMYYYY(item.FileReceivedDate) || '',
         item.Operation || '',
-        normalizeToolingStatus(item.ToolingDie),
-        normalizeToolingStatus(item.ToolingBlock),
+        toolingColumnText(item.ToolingDie, item.ToolingBlock),
         normalizeToolingStatus(item.Blanket),
         item.ToolingState || computeToolingState(item.ToolingDie, item.ToolingBlock, item.Blanket),
         item.ToolingRemarkText || item.ToolingRemark || '',

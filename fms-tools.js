@@ -8,7 +8,9 @@
  * "Create PO" link that opens the Die Block portal's order form filled in from
  * the job. Ordered and Received are never set here: they follow the tool's POs
  * in the portal, and the portal writes the job's Tooling Die / Tooling Block
- * columns from them (dies in the Die column, every other tool in Block).
+ * columns from them (dies in the Die column, every other tool in Block). Those
+ * stay two separate values behind the page; on screen a job has one Tooling
+ * cell that lists all its tools.
  *
  * script.js puts cells made by FmsTools.cellHtml() in its tables and calls
  * FmsTools.fill() after drawing them. Whenever the tool lists load (also when
@@ -82,13 +84,13 @@
   }
 
   /**
-   * A table cell for one worklist column ('die' or 'block'). fallback: the
-   * column's value from the worklist, shown until the tools are loaded and for
-   * jobs with no tool picked in that column.
+   * A job's Tooling cell. die, block: the two values from the worklist, shown
+   * until the tools are loaded, and for a value that has no tool picked.
    */
-  function cellHtml(info, column, { fallback = '', canEdit = false, showPo = true, attrs = '' } = {}) {
+  function cellHtml(info, { die = 'NA', block = 'NA', canEdit = false, showPo = true, attrs = '' } = {}) {
+    const fallback = [['Die', die], ['Block', block]].filter(([, v]) => v && v !== 'NA').map(([k, v]) => `${k}: ${v}`).join(', ') || 'NA';
     if (!info || !info.source || !info.fms_id) return `<td ${attrs}>${esc(fallback)}</td>`;
-    return `<td ${attrs} class="fms-tools-cell" data-fms="${esc(JSON.stringify(info))}" data-col="${column}" data-edit="${canEdit ? 1 : 0}" data-po="${showPo ? 1 : 0}" data-fallback="${esc(fallback)}">`
+    return `<td ${attrs} class="fms-tools-cell" data-fms="${esc(JSON.stringify(info))}" data-edit="${canEdit ? 1 : 0}" data-po="${showPo ? 1 : 0}" data-die="${esc(die)}" data-block="${esc(block)}">`
       + `<span class="fms-tools-muted">${esc(fallback)}</span></td>`;
   }
 
@@ -138,10 +140,15 @@
     const info = cellInfo(td);
     const data = info && cache.get(keyOf(info));
     if (!data) return;
-    const tools = data.tools.filter((t) => colOf(t.tool_type) === td.dataset.col && t.set !== 'na').sort(byOrder);
-    let html = tools.length
-      ? tools.map((t) => compactToolHtml(t, td.dataset.po === '1')).join('')
-      : `<span class="fms-tools-muted">${esc(td.dataset.fallback || 'NA')}</span>`;
+    const lines = data.tools.filter((t) => t.set !== 'na').sort(byOrder).map((t) => compactToolHtml(t, td.dataset.po === '1'));
+    // a status set in the worklist before the tools were kept: no tool tells which one it is
+    for (const [column, name] of [['die', 'Die'], ['block', 'Block']]) {
+      const value = td.dataset[column];
+      if (value && value !== 'NA' && columnStatus(data.tools, column) === null) {
+        lines.push(`<div class="fms-tools-muted">${name}: ${esc(value)} (tool not picked)</div>`);
+      }
+    }
+    let html = lines.join('') || '<span class="fms-tools-muted">NA</span>';
     if (td.dataset.edit === '1') html += ` <button type="button" class="fms-tools-edit" title="Pick the tools this job needs">Tools…</button>`;
     td.innerHTML = html;
   }
