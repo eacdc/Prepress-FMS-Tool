@@ -190,8 +190,7 @@
                   <th>Finally Approved Date</th>
                   <th>Artwork Remark</th>
                   <th>Tooling Person</th>
-                  <th>Tooling Die</th>
-                  <th>Tooling Block</th>
+                  <th class="fms-tools-col">Tooling</th>
                   <th>Tooling Remark</th>
                   <th>Blanket</th>
                   <th>Tooling Blanket Plan</th>
@@ -342,10 +341,7 @@
                     <input type="text" class="filter-input" data-column="toolingPerson" placeholder="Search" />
                   </th>
                   <th>
-                    <input type="text" class="filter-input" data-column="toolingDie" placeholder="Search" />
-                  </th>
-                  <th>
-                    <input type="text" class="filter-input" data-column="toolingBlock" placeholder="Search" />
+                    <input type="text" class="filter-input" data-column="toolingText" placeholder="Search" />
                   </th>
                   <th>
                     <input type="text" class="filter-input" data-column="toolingRemark" placeholder="Search" />
@@ -869,10 +865,9 @@
                       Operation
                       <span class="sort-indicator" style="margin-left: 0.25rem; font-size: 0.7rem; opacity: 0.5;">↕</span>
                     </th>
-                    <th class="fms-tools-col">Die</th>
-                    <th class="fms-tools-col">Block</th>
+                    <th class="fms-tools-col">Tooling</th>
                     <th>Blanket</th>
-                    <th>Tooling</th>
+                    <th>Tooling Status</th>
                     <th>Tooling Remark</th>
                     <th>Remarks</th>
                     <th>Link</th>
@@ -908,17 +903,7 @@
                       <input type="text" class="user-wise-filter-input filter-input" data-column="Operation" placeholder="Search" style="width: 100%; padding: 0.25rem 0.4rem; font-size: 0.7rem; background: var(--bg-primary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px;" />
                     </th>
                     <th>
-                      <select class="user-wise-filter-input filter-select" data-column="ToolingDie" style="width: 100%; padding: 0.25rem 0.4rem; font-size: 0.7rem; background: var(--bg-primary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px;">
-                        <option value="">All</option>
-                        <option value="Required">Required</option>
-                        <option value="Ordered">Ordered</option>
-                        <option value="Received">Received</option>
-                        <option value="Old">Old</option>
-                        <option value="NA">NA</option>
-                      </select>
-                    </th>
-                    <th>
-                      <select class="user-wise-filter-input filter-select" data-column="ToolingBlock" style="width: 100%; padding: 0.25rem 0.4rem; font-size: 0.7rem; background: var(--bg-primary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px;">
+                      <select class="user-wise-filter-input filter-select" data-column="ToolingDieOrBlock" style="width: 100%; padding: 0.25rem 0.4rem; font-size: 0.7rem; background: var(--bg-primary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px;">
                         <option value="">All</option>
                         <option value="Required">Required</option>
                         <option value="Ordered">Ordered</option>

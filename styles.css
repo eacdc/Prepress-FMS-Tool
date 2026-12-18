@@ -1822,7 +1822,7 @@ html[data-theme="dark"] .static-badge {
 
 /* ---------- Tooling tools from the Die Block portal (fms-tools.js) ---------- */
 /* the cells keep their column's width: everything wraps inside it */
-th.fms-tools-col { width: 8rem; }
+th.fms-tools-col { width: 12rem; }
 td.fms-tools-cell { font-size: 0.68rem; line-height: 1.3; white-space: normal; overflow: hidden; vertical-align: top; }
 .fms-tools-muted { color: var(--text-muted, #888); }
 .fms-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 0 0 3px; min-width: 0; }
