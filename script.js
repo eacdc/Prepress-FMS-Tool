@@ -1534,7 +1534,16 @@
         const hardReq = (entry.hardApprovalReqd || '').toString().trim().toLowerCase();
         const hardStatus = (entry.hardApprovalStatus || '').toString().trim().toLowerCase();
 
-        if (preset === 'no-prepress') {
+        if (preset === 'priority-open') {
+          // a job where the prepress or the plate priority can be chosen now
+          if (!state.prioritySlots || (entry.prepressPriorityBlock && entry.platePriorityBlock)) {
+            return false;
+          }
+        } else if (preset === 'priority-set') {
+          if (!entry.prepressPriority && !entry.platePriority) {
+            return false;
+          }
+        } else if (preset === 'no-prepress') {
           // 1. Prepress person not assigned -> null / '' / blank
           if (prepress !== '') {
             return false;
@@ -2667,7 +2676,7 @@
     const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const person = role === 'plate' ? entry.platePersonKey : entry.prepressPersonKey;
     const block = role === 'plate' ? entry.platePriorityBlock : entry.prepressPriorityBlock;
-    if (block) return `<select class="cell-select priority-select" disabled title="${esc(block)}"><option></option></select>`;
+    if (block) return `<button type="button" class="priority-locked" title="${esc(block)}">Locked</button>`;
     const usedBy = new Map();
     state.prioritySlots.forEach((s) => {
       if (s.person === person && s.jobKey !== entry.priorityJobKey) usedBy.set(s.rank, s.jobLabel);
@@ -3388,7 +3397,13 @@
       elements.btnUntagUnordered.addEventListener('click', submitUnorderedUntags);
     }
 
-    if (elements.tableBody) elements.tableBody.addEventListener('change', handlePriorityChange);
+    if (elements.tableBody) {
+      elements.tableBody.addEventListener('change', handlePriorityChange);
+      elements.tableBody.addEventListener('click', (e) => {
+        const locked = e.target && e.target.closest ? e.target.closest('.priority-locked') : null;
+        if (locked) alert(`Priority cannot be set on this job now.\n\n${locked.title}.\n\nTo see only the jobs that are open for a priority, choose "Priority can be set" in Quick Filter.`);
+      });
+    }
 
     function onRowCheck(e) {
       if (e.target && e.target.classList && e.target.classList.contains('row-check')) syncCheckedRows();
