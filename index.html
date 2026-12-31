@@ -171,6 +171,7 @@
                   <th>Division</th>
                   <th>Segment</th>
                   <th>Prepress Person</th>
+                  <th>Prepress Priority</th>
                   <th>File</th>
                   <th>File Received Date</th>
                   <th>Soft Approval Reqd</th>
@@ -196,6 +197,7 @@
                   <th>Tooling Blanket Plan</th>
                   <th>Tooling Blanket Actual</th>
                   <th>Plate Person</th>
+                  <th>Plate Priority</th>
                   <th>Plate Output</th>
                   <th>Plate Plan</th>
                   <th>Plate Actual</th>
@@ -246,6 +248,16 @@
                   </th>
                   <th>
                     <input type="text" class="filter-input" data-column="prepressPerson" placeholder="Search" />
+                  </th>
+                  <th>
+                    <select class="filter-select" data-column="prepressPriority">
+                      <option value="">(All)</option>
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                      <option value="5">5</option>
+                    </select>
                   </th>
                   <th>
                     <select class="filter-select" data-column="file">
@@ -363,6 +375,16 @@
                   </th>
                   <th>
                     <input type="text" class="filter-input" data-column="platePerson" placeholder="Search" />
+                  </th>
+                  <th>
+                    <select class="filter-select" data-column="platePriority">
+                      <option value="">(All)</option>
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                      <option value="5">5</option>
+                    </select>
                   </th>
                   <th>
                     <select class="filter-select" data-column="plateOutput">
@@ -808,7 +830,7 @@
             <div class="source-filter-options" style="margin-left: 1rem; gap: 0.5rem;">
               <label class="source-filter-label" for="user-wise-sort-preset">Sort:</label>
               <select id="user-wise-sort-preset" class="filter-select" style="min-width: 200px;">
-                <option value="">(Default)</option>
+                <option value="">Priority, then Plan Date</option>
                 <option value="poDate-asc">PO Date (Oldest first)</option>
                 <option value="poDate-desc">PO Date (Newest first)</option>
                 <option value="jobcard-asc">Jobcard Number (A → Z)</option>
@@ -839,6 +861,10 @@
                     <th class="user-wise-select-col" style="width: 50px;">
                       Select<br>
                       <input type="checkbox" id="user-wise-select-all" title="Select All" style="margin-top: 4px;">
+                    </th>
+                    <th class="sortable-header" data-sort-column="Priority" style="cursor: pointer; user-select: none;" title="Click for the normal order: priority 1 to 5, then plan date">
+                      Priority
+                      <span class="sort-indicator" style="margin-left: 0.25rem; font-size: 0.7rem; opacity: 0.5;">↕</span>
                     </th>
                     <th>PO Number</th>
                     <th class="sortable-header" data-sort-column="PODate" style="cursor: pointer; user-select: none;">
@@ -878,6 +904,7 @@
                   </tr>
                   <tr class="filter-row">
                     <th class="user-wise-select-col"></th>
+                    <th></th>
                     <th></th>
                     <th></th>
                     <th>

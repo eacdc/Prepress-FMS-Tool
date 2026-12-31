@@ -1277,6 +1277,16 @@
       toolingBlanketActual: toDate(row.ToolingBlanketActual || row.ToolingBlanketActualDate),
       platePerson: row.PlatePerson || '',
       plateOutput: row.PlateOutput || '',
+
+      // Priority 1-5 per person; the values come from state.prioritySlots
+      priorityJobKey: row.PriorityJobKey || null,
+      prepressPersonKey: row.PrepressPersonKey || null,
+      platePersonKey: row.PlatePersonKey || null,
+      prepressPriorityBlock: row.PrepressPriorityBlock || '',
+      platePriorityBlock: row.PlatePriorityBlock || '',
+      prepressPriority: '',
+      platePriority: '',
+
       platePlan: toDate(row.PlatePlan || row.PlatePlanDate),
       plateActual: toDate(row.PlateActual || row.PlateActualDate),
       plateRemark: row.PlateRemark || '',
@@ -1399,6 +1409,8 @@
       // }
       
       state.entries = raw.map(normalizePendingRow);
+      state.prioritySlots = Array.isArray(result.priorities) ? result.priorities : null;
+      applyPrioritySlots();
       // console.log('✅ [UI] Normalized', state.entries.length, 'entries');
       
       // Log normalized first entry
@@ -1940,7 +1952,9 @@
   const MAIN_TABLE_FROZEN_COUNT = 7; // the check box, then SO Date ... Job Name
   // widths saved by column position; V2 since the check-box column was added in front,
   // V3 since Tooling Die (33) and Tooling Block (34) became one Tooling column (33)
-  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverridesV3';
+  // V4 since Prepress Priority (14) and Plate Priority (40) were added
+  const MAIN_COL_WIDTH_KEY = 'prepressFmsMainColWidthOverridesV4';
+  const MAIN_COL_WIDTH_KEY_V3 = 'prepressFmsMainColWidthOverridesV3';
   const MAIN_COL_WIDTH_KEY_V2 = 'prepressFmsMainColWidthOverridesV2';
   const MAIN_COL_WIDTH_KEY_V1 = 'prepressFmsMainColWidthOverrides';
   const MAIN_CHECK_COL_WIDTH = 34;
@@ -1985,7 +1999,9 @@
       // widths saved before the check-box column move one place to the right
       moveWidths(MAIN_COL_WIDTH_KEY_V1, MAIN_COL_WIDTH_KEY_V2, (i) => i + 1);
       // the merged Tooling column starts with its own width; the columns after it move one place to the left
-      moveWidths(MAIN_COL_WIDTH_KEY_V2, MAIN_COL_WIDTH_KEY, (i) => (i < 33 ? i : i > 34 ? i - 1 : null));
+      moveWidths(MAIN_COL_WIDTH_KEY_V2, MAIN_COL_WIDTH_KEY_V3, (i) => (i < 33 ? i : i > 34 ? i - 1 : null));
+      // the two Priority columns move the ones after them to the right
+      moveWidths(MAIN_COL_WIDTH_KEY_V3, MAIN_COL_WIDTH_KEY, (i) => (i < 14 ? i : i < 39 ? i + 1 : i + 2));
       const raw = JSON.parse(localStorage.getItem(MAIN_COL_WIDTH_KEY) || '{}');
       if (!raw || Array.isArray(raw) || typeof raw !== 'object') return {};
       return raw;
@@ -2422,6 +2438,7 @@
             </option>
           </select>
         </td>
+        <td class="priority-cell" data-role="prepress" data-job="${entry.priorityJobKey || ''}">${priorityCellHtml(entry, 'prepress')}</td>
         <td>
           <select
             class="cell-select editable"
@@ -2590,6 +2607,7 @@
             </option>
           </select>
         </td>
+        <td class="priority-cell" data-role="plate" data-job="${entry.priorityJobKey || ''}">${priorityCellHtml(entry, 'plate')}</td>
         <td>
           <select
             class="cell-select editable"
@@ -2627,6 +2645,98 @@
     if (window.FmsTools) window.FmsTools.fill(elements.tableBody);
     updateTagBarVisibility();
     applyMainTableLayout();
+  }
+
+  // ---------- Priority 1-5 (admin): one set of numbers per person ----------
+  // state.prioritySlots: the numbers in use, [{ person, rank, jobKey, jobLabel, roles }];
+  // null when they could not be read or in the Completed view.
+
+  /** Fill each row's two priorities from the numbers in use. */
+  function applyPrioritySlots() {
+    const rank = new Map();
+    (state.prioritySlots || []).forEach((s) => s.roles.forEach((r) => rank.set(`${s.jobKey}|${r}|${s.person}`, s.rank)));
+    state.entries.forEach((e) => {
+      e.prepressPriority = rank.get(`${e.priorityJobKey}|prepress|${e.prepressPersonKey}`) || '';
+      e.platePriority = rank.get(`${e.priorityJobKey}|plate|${e.platePersonKey}`) || '';
+    });
+  }
+
+  function priorityCellHtml(entry, role) {
+    const value = (role === 'plate' ? entry.platePriority : entry.prepressPriority) || '';
+    if (!isAdminUser() || !state.prioritySlots) return priorityBadge(value);
+    const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const person = role === 'plate' ? entry.platePersonKey : entry.prepressPersonKey;
+    const block = role === 'plate' ? entry.platePriorityBlock : entry.prepressPriorityBlock;
+    if (block) return `<select class="cell-select priority-select" disabled title="${esc(block)}"><option></option></select>`;
+    const usedBy = new Map();
+    state.prioritySlots.forEach((s) => {
+      if (s.person === person && s.jobKey !== entry.priorityJobKey) usedBy.set(s.rank, s.jobLabel);
+    });
+    const options = [1, 2, 3, 4, 5].map((n) => {
+      const used = usedBy.get(n);
+      return `<option value="${n}"${n === value ? ' selected' : ''}${used ? ' disabled' : ''}>${n}${used ? ` – used by ${esc(used)}` : ''}</option>`;
+    }).join('');
+    return `<select class="cell-select priority-select${value ? ' has-priority' : ''}" data-role="${role}" title="Saved as soon as you choose">
+      <option value=""></option>${options}
+    </select>`;
+  }
+
+  function priorityBadge(value) {
+    return value ? `<span class="priority-badge priority-${value}">${value}</span>` : '';
+  }
+
+  /** By plant and job: the grid's row id alone can be the same in Kolkata and Ahmedabad. */
+  function findPriorityEntry(td) {
+    const job = td && td.dataset.job;
+    return job ? state.entries.find((e) => e.priorityJobKey === job) : null;
+  }
+
+  /** Redraw only the priority cells, so other changes not saved yet stay as they are. */
+  function redrawPriorityCells() {
+    elements.tableBody.querySelectorAll('td.priority-cell').forEach((td) => {
+      const entry = findPriorityEntry(td);
+      if (entry) td.innerHTML = priorityCellHtml(entry, td.dataset.role);
+    });
+  }
+
+  /** A priority is saved at once: the numbers left for the person's other jobs depend on it. */
+  async function handlePriorityChange(e) {
+    const select = e.target && e.target.closest ? e.target.closest('.priority-select') : null;
+    if (!select) return;
+    const entry = findPriorityEntry(select.closest('td'));
+    if (!entry) return;
+    if (Array.from(state.pendingUpdates.values()).some((p) => p.rowRef === entry)) {
+      redrawPriorityCells();
+      alert('This row has changes that are not saved yet. Click Update Changes first, then set the priority.');
+      return;
+    }
+    elements.tableBody.querySelectorAll('.priority-select').forEach((s) => { s.disabled = true; });
+    try {
+      const response = await fetch(`${API_BASE_URL}/priority`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          __SourceDB: entry.__SourceDB,
+          OrderBookingDetailsID: entry.OrderBookingDetailsID,
+          __MongoId: entry.__MongoId,
+          role: select.dataset.role,
+          priority: select.value ? Number(select.value) : null,
+          adminPassword: window.__prepressAdminPassword || (getSession() && getSession().__adminPassword) || undefined,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      const { jobKey, role, person, slots } = result;
+      state.prioritySlots = (state.prioritySlots || [])
+        .filter((s) => s.person !== person)
+        .map((s) => (s.jobKey === jobKey ? { ...s, roles: s.roles.filter((r) => r !== role) } : s))
+        .concat(slots);
+      applyPrioritySlots();
+    } catch (error) {
+      alert(`Priority not saved: ${error.message}`);
+    } finally {
+      redrawPriorityCells();
+    }
   }
 
   /**
@@ -3009,6 +3119,7 @@
       'Division',
       'Segment',
       'Prepress Person',
+      'Prepress Priority',
       'File',
       'File Received Date',
       'Soft Approval Reqd',
@@ -3034,6 +3145,7 @@
       'Tooling Blanket Plan',
       'Tooling Blanket Actual',
       'Plate Person',
+      'Plate Priority',
       'Plate Output',
       'Plate Plan',
       'Plate Actual',
@@ -3073,6 +3185,7 @@
         entry.division || '',
         entry.segmentName || '',
         entry.prepressPerson || '',
+        entry.prepressPriority || '',
         entry.file || '',
         formatDateDDMMYYYY(entry.fileReceivedDate) || '',
         formatBoolean(entry.softApprovalReqd) || '',
@@ -3098,6 +3211,7 @@
         formatDateDDMMYYYY(entry.toolingBlanketPlan) || '',
         formatDateDDMMYYYY(entry.toolingBlanketActual) || '',
         entry.platePerson || '',
+        entry.platePriority || '',
         entry.plateOutput || '',
         formatDateDDMMYYYY(entry.platePlan) || '',
         formatDateDDMMYYYY(entry.plateActual) || '',
@@ -3273,6 +3387,8 @@
     if (elements.btnUntagUnordered) {
       elements.btnUntagUnordered.addEventListener('click', submitUnorderedUntags);
     }
+
+    if (elements.tableBody) elements.tableBody.addEventListener('change', handlePriorityChange);
 
     function onRowCheck(e) {
       if (e.target && e.target.classList && e.target.classList.contains('row-check')) syncCheckedRows();
@@ -4318,7 +4434,8 @@ if (!entry) {
     const preset = elements.userWiseSortPreset ? (elements.userWiseSortPreset.value || '') : '';
     const headerSort = window.userWiseHeaderSort || '';
     const parsed = parseUserWiseSortType(headerSort || preset);
-    if (!parsed) return list.slice();
+    // the server sends the rows in the normal order: priority 1 to 5, then plan date
+    if (!parsed || parsed.field === 'Priority') return list.slice();
 
     const sorted = list.slice();
     const getTime = (value) => {
@@ -4462,7 +4579,7 @@ if (!entry) {
     const viewOnly = isUserWiseViewOnly();
     const toolingOnly = isToolingUser();
     const remarksReadOnly = viewOnly || toolingOnly;
-    const colCount = remarksReadOnly ? 17 : 18;
+    const colCount = remarksReadOnly ? 18 : 19;
     const hasLoadedData = window.userWiseAllData && window.userWiseAllData.length > 0;
     const noRows = !data || data.length === 0;
 
@@ -4567,6 +4684,7 @@ if (!entry) {
       };
       return `<tr data-row-id="${rowId}">
         ${selectCell}
+        <td style="text-align: center;">${priorityBadge(item.Priority)}</td>
         <td>${(item.PONumber || '').replace(/"/g, '&quot;')}</td>
         <td>${formatDateDDMMMYYYY(item.PODate)}</td>
         <td>${(item.Jobcardnumber || '').replace(/"/g, '&quot;')}</td>
@@ -4942,6 +5060,7 @@ if (!entry) {
 
     // Define column headers matching the table
     const headers = [
+      'Priority',
       'PO Number',
       'PO Date',
       'Jobcard Number',
@@ -4989,6 +5108,7 @@ if (!entry) {
       const currentLink = linkInput?.value?.trim() || item.Link || '';
 
       const rowData = [
+        item.Priority || '',
         item.PONumber || '',
         formatDateDDMMMYYYY(item.PODate) || '',
         item.Jobcardnumber || '',
@@ -6223,7 +6343,7 @@ if (!entry) {
         const column = newHeader.dataset.sortColumn;
         if (!column) return;
         const current = parseUserWiseSortType(window.userWiseHeaderSort || '');
-        const newSort = current && current.field === column && !current.desc
+        const newSort = column !== 'Priority' && current && current.field === column && !current.desc
           ? `${column}-desc`
           : `${column}-asc`;
 
