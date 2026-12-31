@@ -763,6 +763,15 @@ body.is-row-resizing {
   cursor: not-allowed;
 }
 
+.priority-locked {
+  padding: 0.2rem 0.4rem;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  cursor: help;
+}
+
 .priority-select.has-priority {
   font-weight: 700;
   border-color: var(--orange);
